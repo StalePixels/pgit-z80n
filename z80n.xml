@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Chroma lexer for Z80 and Z80N (ZX Spectrum Next) assembly in sjasmplus syntax.
+
+  Opcode and directive names follow the sjasmplus opcode and directive tables
+  (https://github.com/z00m128/sjasmplus). Token rules are adapted from the
+  TextMate grammar syntaxes/z80-macroasm.tmLanguage.json in
+  https://github.com/mborik/z80-macroasm-vscode, which carries this notice:
+
+  MIT License
+
+  Copyright (c) 2016 Imanol Barriuso (Imanolea)
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+-->
+<lexer>
+  <config>
+    <name>Z80N sjasmplus</name>
+    <alias>sjasmplus</alias>
+    <alias>z80n</alias>
+    <filename>*.asm</filename>
+    <filename>*.z80</filename>
+    <case_insensitive>true</case_insensitive>
+    <!-- Above NASM (1.0), which also claims *.asm. -->
+    <priority>2.0</priority>
+  </config>
+  <rules>
+    <!-- A line starts here. Column 0 holds a label, a comment or nothing. -->
+    <state name="root">
+      <rule pattern="\n">
+        <token type="Text"/>
+      </rule>
+      <rule>
+        <include state="comments"/>
+      </rule>
+      <rule pattern="^([.@]?[a-z_?][\w.?!@#]*|[0-9]+)(:)">
+        <bygroups>
+          <token type="NameLabel"/>
+          <token type="Punctuation"/>
+        </bygroups>
+        <push state="statement"/>
+      </rule>
+      <rule pattern="^(?:[.@]?[a-z_?][\w.?!@#]*|[0-9]+)">
+        <token type="NameLabel"/>
+        <push state="statement"/>
+      </rule>
+      <rule pattern="[ \t]+">
+        <token type="Text"/>
+        <push state="statement"/>
+      </rule>
+    </state>
+
+    <state name="comments">
+      <rule pattern="(;|//).*?$">
+        <token type="CommentSingle"/>
+      </rule>
+      <rule pattern="/\*">
+        <token type="CommentMultiline"/>
+        <push state="blockcomment"/>
+      </rule>
+    </state>
+
+    <state name="blockcomment">
+      <rule pattern="[^*]+">
+        <token type="CommentMultiline"/>
+      </rule>
+      <rule pattern="\*/">
+        <token type="CommentMultiline"/>
+        <pop depth="1"/>
+      </rule>
+      <rule pattern="\*">
+        <token type="CommentMultiline"/>
+      </rule>
+    </state>
+
+    <!-- The instruction field: an opcode, a directive or a macro name. -->
+    <state name="statement">
+      <rule pattern="\n">
+        <token type="Text"/>
+        <pop depth="1"/>
+      </rule>
+      <rule pattern="[ \t]+">
+        <token type="Text"/>
+      </rule>
+      <rule>
+        <include state="comments"/>
+      </rule>
+      <rule pattern=":">
+        <token type="Punctuation"/>
+      </rule>
+      <rule pattern="=">
+        <token type="Operator"/>
+        <push state="operands"/>
+      </rule>
+      <rule pattern="(jp|jr|call|ret)([ \t]+)(nz|nc|po|pe|z|c|p|m)(?![\w.?!@#])">
+        <bygroups>
+          <token type="Keyword"/>
+          <token type="Text"/>
+          <token type="KeywordConstant"/>
+        </bygroups>
+        <push state="operands"/>
+      </rule>
+      <!-- Z80, including the undocumented sll/sli, and the sjasmplus aliases exa, exd and inf. -->
+      <rule pattern="(?:adc|add|and|bit|call|ccf|cp|cpd|cpdr|cpi|cpir|cpl|daa|dec|di|djnz|ei|ex|exa|exd|exx|halt|im|in|inc|ind|indr|inf|ini|inir|jp|jr|ld|ldd|lddr|ldi|ldir|neg|nop|or|otdr|otir|out|outd|outi|pop|push|res|ret|reti|retn|rl|rla|rlc|rlca|rld|rr|rra|rrc|rrca|rrd|rst|sbc|scf|set|sla|sli|sll|sra|srl|sub|xor)(?![\w.?!@#])">
+        <token type="Keyword"/>
+        <push state="operands"/>
+      </rule>
+      <!-- Z80N. -->
+      <rule pattern="(?:brlc|bsla|bsra|bsrf|bsrl|lddrx|lddx|ldirx|ldix|ldpirx|ldws|mirror|mul|nextreg|outinb|pixelad|pixeldn|setae|swapnib|test)(?![\w.?!@#])">
+        <token type="Keyword"/>
+        <push state="operands"/>
+      </rule>
+      <rule pattern="(\.?opt)(?![\w.?!@#])">
+        <token type="KeywordPseudo"/>
+        <push state="optargs"/>
+      </rule>
+      <rule pattern="(\.?lua)(?![\w.?!@#])">
+        <token type="KeywordPseudo"/>
+        <push state="lua"/>
+      </rule>
+      <rule pattern="(\.?macro)([ \t]+)([.@]?[a-z_?][\w.?!@#]*)">
+        <bygroups>
+          <token type="KeywordPseudo"/>
+          <token type="Text"/>
+          <token type="NameFunction"/>
+        </bygroups>
+        <push state="operands"/>
+      </rule>
+      <!-- A file name in angle brackets is looked up on the include path. -->
+      <rule pattern="(\.?(?:binary|incbin|inchob|include|includelua|inctrd|insert))([ \t]+)(&lt;[^&gt;\n]*&gt;)">
+        <bygroups>
+          <token type="KeywordPseudo"/>
+          <token type="Text"/>
+          <token type="LiteralStringOther"/>
+        </bygroups>
+        <push state="operands"/>
+      </rule>
+      <!-- sjasmplus directives; each may also be written with a leading dot. -->
+      <rule pattern="\.?(?:(?:define|defarray)\+?|abyte|abytec|abytez|align|assert|binary|block|bplist|byte|cspectmap|d24|db|dc|dd|defb|defd|defdevice|defg|defh|defl|defm|defp|defs|defw|dephase|device|dg|dh|disp|display|dm|dp|ds|dup|dw|dword|dz|edup|else|elseif|emptytap|emptytrd|encoding|end|endif|endlua|endm|endmod|endmodule|endr|ends|endt|endw|ent|equ|export|fpos|hex|hexend|hexout|if|ifdef|ifn|ifndef|ifnused|ifused|incbin|inchob|include|includelua|inctrd|insert|labelslist|macro|mmu|module|org|outend|output|page|phase|relocate_end|relocate_start|relocate_table|rept|save3dos|saveamsdos|savebin|savecdt|savecpcsna|savecpr|savedev|savehex|savehob|savenex|savesna|savetap|savetrd|setbp|setbreakpoint|shellexec|size|sldopt|slot|struct|tapend|tapout|textarea|undefine|unphase|while|winexec|word)(?![\w.?!@#])">
+        <token type="KeywordPseudo"/>
+        <push state="operands"/>
+      </rule>
+      <!-- Anything else in the instruction field is a macro or struct name. -->
+      <rule pattern="[.@]?[a-z_?][\w.?!@#]*">
+        <token type="NameFunction"/>
+        <push state="operands"/>
+      </rule>
+    </state>
+
+    <!-- Operands and expressions, up to the end of the line or a ':' that starts the next statement. -->
+    <state name="operands">
+      <rule pattern="\n">
+        <token type="Text"/>
+        <pop depth="2"/>
+      </rule>
+      <rule pattern="[ \t]+">
+        <token type="Text"/>
+      </rule>
+      <rule>
+        <include state="comments"/>
+      </rule>
+      <rule pattern=":">
+        <token type="Punctuation"/>
+        <pop depth="1"/>
+      </rule>
+      <rule pattern="af'">
+        <token type="NameBuiltin"/>
+      </rule>
+      <rule pattern="&#34;">
+        <token type="LiteralStringDouble"/>
+        <push state="dqstring"/>
+      </rule>
+      <rule pattern="'(?:[^'\n]|'')*'">
+        <token type="LiteralStringSingle"/>
+      </rule>
+      <rule pattern="(?:af|bc|de|hl|sp|ixh|ixl|iyh|iyl|ix|iy|xh|xl|yh|yl|hx|lx|hy|ly|a|b|c|d|e|f|h|l|i|r)(?![\w.?!@#])">
+        <token type="NameBuiltin"/>
+      </rule>
+      <rule pattern="(?:abs|and|exist|high|low|mod|norel|not|or|shl|shr|sizeof|xor)(?![\w.?!@#])">
+        <token type="OperatorWord"/>
+      </rule>
+      <rule pattern="(?:\$|#)[0-9a-f](?:[&#39;_]?[0-9a-f])*(?![\w.?!@#])">
+        <token type="LiteralNumberHex"/>
+      </rule>
+      <rule pattern="0x[0-9a-f](?:[&#39;_]?[0-9a-f])*(?![\w.?!@#])">
+        <token type="LiteralNumberHex"/>
+      </rule>
+      <rule pattern="0b[01](?:[&#39;_]?[01])*(?![\w.?!@#])">
+        <token type="LiteralNumberBin"/>
+      </rule>
+      <rule pattern="[0-9](?:[&#39;_]?[0-9a-f])*h(?![\w.?!@#])">
+        <token type="LiteralNumberHex"/>
+      </rule>
+      <rule pattern="[01](?:[&#39;_]?[01])*b(?![\w.?!@#])">
+        <token type="LiteralNumberBin"/>
+      </rule>
+      <rule pattern="%[01](?:[&#39;_]?[01])*(?![\w.?!@#])">
+        <token type="LiteralNumberBin"/>
+      </rule>
+      <rule pattern="[0-7](?:[&#39;_]?[0-7])*[oq](?![\w.?!@#])">
+        <token type="LiteralNumberOct"/>
+      </rule>
+      <rule pattern="[0-9](?:[&#39;_]?[0-9])*(?![\w.?!@#])">
+        <token type="LiteralNumberInteger"/>
+      </rule>
+      <rule pattern="\$\$?">
+        <token type="KeywordConstant"/>
+      </rule>
+      <rule pattern="[.@]?[a-z_?][\w.?!@#]*">
+        <token type="Name"/>
+      </rule>
+      <rule pattern="&lt;&lt;|&gt;&gt;&gt;|&gt;&gt;|&lt;=|&gt;=|==|!=|&lt;&gt;|&amp;&amp;|\|\||[-+*/%&amp;|^~!&lt;&gt;=?]">
+        <token type="Operator"/>
+      </rule>
+      <rule pattern="[(),\[\]{}]">
+        <token type="Punctuation"/>
+      </rule>
+    </state>
+
+    <state name="dqstring">
+      <rule pattern="[^&#34;\\\n]+">
+        <token type="LiteralStringDouble"/>
+      </rule>
+      <rule pattern="\\.">
+        <token type="LiteralStringEscape"/>
+      </rule>
+      <rule pattern="&#34;">
+        <token type="LiteralStringDouble"/>
+        <pop depth="1"/>
+      </rule>
+      <!-- An unterminated string ends with its line. -->
+      <rule pattern="(?=\n)">
+        <token type="Error"/>
+        <pop depth="1"/>
+      </rule>
+    </state>
+
+    <!-- OPT arguments: push, pop, reset or a listing mode, then command line options. -->
+    <state name="optargs">
+      <rule pattern="\n">
+        <token type="Text"/>
+        <pop depth="2"/>
+      </rule>
+      <rule pattern="[ \t]+">
+        <token type="Text"/>
+      </rule>
+      <rule>
+        <include state="comments"/>
+      </rule>
+      <rule pattern=":">
+        <token type="Punctuation"/>
+        <pop depth="1"/>
+      </rule>
+      <rule pattern="(?:push|pop|reset|listoff|liston|listall|listact|listmc)(?![\w.?!@#])">
+        <token type="KeywordPseudo"/>
+      </rule>
+      <rule pattern="--?[\w-]+(?:=[^\s;:]*)?">
+        <token type="NameAttribute"/>
+      </rule>
+      <rule pattern="[^\s;:]+">
+        <token type="Name"/>
+      </rule>
+    </state>
+
+    <!-- LUA ... ENDLUA: the block between is Lua. -->
+    <state name="lua">
+      <rule pattern="^([ \t]*)(\.?endlua)(?![\w.?!@#])">
+        <bygroups>
+          <token type="Text"/>
+          <token type="KeywordPseudo"/>
+        </bygroups>
+        <pop depth="1"/>
+      </rule>
+      <rule pattern="[^\n]+">
+        <using lexer="Lua"/>
+      </rule>
+      <rule pattern="\n">
+        <token type="Text"/>
+      </rule>
+    </state>
+  </rules>
+</lexer>
